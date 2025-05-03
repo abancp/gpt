@@ -1,0 +1,17 @@
+models/
+dataset/
+tokenizers/
+.venv/
+__pacache__/
+openweb/
+openweb2/
+runs/
+coder.config.json
+omega.config.json
+openweb2.tokenizer.json
+test_3.config.json
+test_3.ipynb
+tokenizer_3.json
+tokenizer_coder_mini.json
+tokenizer_coder.json
+tokenizer.json
