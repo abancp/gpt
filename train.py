@@ -29,172 +29,10 @@ from model import build_gpt
 g = torch.Generator()
 g.manual_seed(23)
 
-def greedy_decode(model, text,mask, tokenizer, max_len, device):
-    sos_idx = tokenizer.token_to_id('<s>')
-    eos_idx = tokenizer.token_to_id('</s>')
-    
-    decoder_input = torch.empty(1,1).fill_(sos_idx).type_as(text).to(device)
-    while True:
-        if decoder_input.size(1) == max_len:
-            break
-        
-        decoder_mask = causal_mask(decoder_input.size(1)).type_as(mask).to(device)
-        
-        out = model.decode(decoder_input, decoder_mask)
-        
-        prob = model.project(out[:,-1])
-        _, next_word = torch.max(prob, dim=1)
-        
-        
-        decoder_input = torch.cat([decoder_input, torch.empty(1,1).type_as(text).fill_(next_word.item()).to(device)],dim=1)
-
-        if next_word == eos_idx:
-            break
-        
-    return decoder_input.squeeze(0)
-def generate_text(
-    model, text, mask, tokenizer, max_len, device, 
-    temperature=0.7, top_k=50
-):
-    eos_idx = tokenizer.token_to_id('</s>')
-
-    # Start with the input text as initial decoder input
-    decoder_input = text.to(device)
-    if decoder_input.dim() == 1:
-       decoder_input = decoder_input.unsqueeze(0)
-
-
-    # Print the initial prompt
-    prompt_text = tokenizer.decode(text.squeeze(0).tolist())
-    print(prompt_text, end="", flush=True)
-
-    while len(decoder_input[0]) < max_len - 3:
-        # Apply causal mask based on current decoder_input length
-        decoder_mask = causal_mask(decoder_input.size(1)).type_as(mask).to(device)
-
-        # Get model output
-        out = model.decode(decoder_input, decoder_mask)
-        logits = model.project(out[:, -1])  # Get logits for last token
-
-        # Sampling: temperature + top-k
-        logits = logits / temperature
-        top_k_logits, top_k_indices = torch.topk(logits, top_k)
-        probs = torch.softmax(top_k_logits, dim=-1)
-        next_token = torch.multinomial(probs, num_samples=1)
-        next_token = top_k_indices.gather(-1, next_token)
-
-        # Decode and print token
-        word = tokenizer.decode([next_token.item()])
-        print(word, end="", flush=True)
-
-        # Append next token
-        decoder_input = torch.cat([decoder_input, next_token], dim=1)
-
-        if next_token.item() == eos_idx:
-            break
-
-    print()
-    return decoder_input.squeeze(0)
-
-
-def generate_text_(model, text,m, tokenizer, max_len, device, temperature=0.7, top_k=50):
-    sos_idx = tokenizer.token_to_id('<s>')
-    eos_idx = tokenizer.token_to_id('</s>')
-    pad_idx = tokenizer.token_to_id('<pad>')
-    
-    # Encode input and add <s> at beginning
-    input_tokens = [sos_idx] + tokenizer.encode(text).ids
-    
-    # Truncate if too long
-    input_tokens = input_tokens[:max_len-1]  # Leave room for </s>
-    
-    # Convert to tensor
-    decoder_input = torch.tensor(input_tokens, device=device).unsqueeze(0)
-    
-    # Generate until max_len
-    for _ in range(max_len - len(input_tokens)):
-        # Create causal mask for what we've generated so far
-        decoder_mask = causal_mask(decoder_input.size(1)).to(device)
-        
-        # Get model output
-        out = model.decode(decoder_input, decoder_mask)
-        logits = model.project(out[:, -1])
-        
-        # Apply sampling
-        logits = logits / temperature
-        top_k_logits, top_k_indices = torch.topk(logits, top_k)
-        probs = torch.softmax(top_k_logits, dim=-1)
-        next_token = torch.multinomial(probs, num_samples=1)
-        next_token = top_k_indices.gather(-1, next_token)
-        
-        # Print the generated word
-        word = tokenizer.decode([next_token.item()])
-        print(word, end="", flush=True)
-        
-        # Append to input
-        decoder_input = torch.cat([decoder_input, next_token.unsqueeze(0)], dim=1)
-        
-        if next_token.item() == eos_idx:
-            break
-            
-    return decoder_input.squeeze(0)
-
-def run_validation(model,validation_ds,  tokenizer, max_len, device, print_msg, global_state, writer, num_examples=2):
-    model.eval()
-    
-    count = 0
-    pad_token = torch.tensor([tokenizer.token_to_id('<pad>')],dtype=torch.int64) 
-    sos_token = torch.tensor([tokenizer.token_to_id('<s>')],dtype=torch.int64) 
-    with torch.no_grad():
-        for batch in validation_ds:
-            count += 1
-            input_tokens = batch['input']
-            # print("TEXT INPUT : ",text)
-            # input_tokens = tokenizer.encode(text).ids[:-1]
-            print("TOKENIZED INPUT : ",input_tokens)
-            input_tokens =  input_tokens
-            # if len(input_tokens) < config['seq_len'] :
-                # input_tokens+=[pad_token] * ((config['seq_len']  ) - len(input_tokens))
-            # if len(input_tokens) > config['seq_len'] :
-                # input_tokens = input_tokens[:config['seq_len']]
-                
-            
-            
-            input_tokens = torch.tensor(input_tokens)
-            # (input_tokens != pad_token).unsqueeze(0).int() & 
-            mask = causal_mask(input_tokens.size(0))
-            # text = batch['input'].to(device)
-            # mask = batch['input_mask'].to(device)
-            model_output = generate_text(model, input_tokens, mask, tokenizer, max_len, device)
-            # model_output = greed0y_decode(model, text, mask,tokenizer, max_len, device)
-            print_msg("Model Output Embedding : ")
-            print_msg(str(model_output.tolist()))
-
-            model_out_text = tokenizer.decode(model_output.detach().cpu().numpy())
-            # text = tokenizer.decode(input_tokens[0].tolist(),skip_special_tokens=True)
-            
-            #print
-            print_msg(f'SOURCE : {input_tokens}')
-            print_msg(f'PREDICTED : {model_out_text}')
-            
-            if count == num_examples:
-                break
-            
 def get_all_sentences(ds):
     for item in ds:
         yield item['text']
 
-def get_or_build_tokenizer_(config,ds):
-    tokenizer_path = Path(config['tokenizer_file'])
-    if not Path.exists(tokenizer_path):
-        tokenizer = Tokenizer(WordLevel(unk_token="<unk>"))
-        tokenizer.pre_tokenizer = Whitespace()
-        trainer = WordLevelTrainer(special_tokens=["<s>", "</s>", "<pad>", "<unk>", "<mask>","<user>","<ai>","<search_start>","<search_end>","<think>","</think>"],min_frequency=2)
-        tokenizer.train_from_iterator(get_all_sentences(ds),trainer=trainer)
-        tokenizer.save(str(tokenizer_path))
-    else:
-        tokenizer = Tokenizer.from_file(str(tokenizer_path))
-    return tokenizer
 
 def get_or_build_tokenizer(config, ds):
     tokenizer_path = Path(config['tokenizer_file'])
@@ -252,7 +90,7 @@ def get_ds(config):
 
 def get_model(config, vocab_size):
     # model = build_transformer(vocab_src_len,vocab_tgt_len,config['seq_len'],config['seq_len'],config['d_model'], config['N'] , config['h'], config['d_ff'])
-    model = build_gpt( vocab_size, config['seq_len'], config['d_model'], config['N'] , config['h'], config['d_ff'],config['dropout'])
+    model = build_gpt( vocab_size, config['seq_len'], config['d_model'], config['N']  , config['q_head'],config['kv_head'], config['d_ff'],config['dropout'])
     return model
 
 def validate_model(val_dataloader, model,device,loss_fn,vocab_size):
@@ -276,7 +114,6 @@ def validate_model(val_dataloader, model,device,loss_fn,vocab_size):
 
 
 def train_model(config):
-    #Define the device
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     print(f"Using device : {device}")
 
@@ -292,7 +129,7 @@ def train_model(config):
     # TensorBoard
     writer = SummaryWriter(config['experiment_name'])
 
-    optimizer = torch.optim.Adam(model.parameters(), lr=config['lr'], eps=1e-9)
+    optimizer = torch.optim.AdamW(model.parameters(), lr=config['lr'], betas=(0.9, 0.95), weight_decay=0.1)
     scaler = GradScaler()  # <- added scaler for mixed precision
 
     initial_epoch = 0
@@ -319,7 +156,6 @@ def train_model(config):
     e = 0
     
     try:
-
         for epoch in range(initial_epoch, config['num_epochs']):
             model.train()
             batch_iterator = tqdm(islice(train_dataloader,tqdm_state['n'],None), desc=f'Processing epoch {epoch:02d}',initial=tqdm_state['n'] ,total=140000)#total=217013)
@@ -328,19 +164,12 @@ def train_model(config):
                 batch_iterator.start_t = time.time() - tqdm_state['elapsed']
             # total_len = len(batch_iterator)
             for batch in batch_iterator:
-                # print(len(batch_iterator))
-                # torch.cuda.empty_cache()
-                
                 input_tokens = batch['input'].to(device,non_blocking=True)
                 label = batch['label'].to(device,non_blocking=True)
-
                 optimizer.zero_grad(set_to_none=True)
-
-                # 🔥 Mixed precision forward pass
                 with autocast(dtype=torch.float16):
                     decoder_output = model.decode(input_tokens)
                     project_output = model.project(decoder_output)  # (B, Seq_len, tgt_vocab_size)
-
                     loss = loss_fn(
                         project_output.view(-1, tokenizer.get_vocab_size()), 
                         label.view(-1)
@@ -351,12 +180,9 @@ def train_model(config):
                     writer.flush()
                 if global_step % 10000 == 0 and global_step != 0:
                     validate_model(val_dataloader,model,device,loss_fn,tokenizer.get_vocab_size())
-
-                # 🔥 Mixed precision backward pass
                 scaler.scale(loss).backward()
                 scaler.step(optimizer)
                 scaler.update()
-
                 global_step += 1
                 tqdm_state = {'n': batch_iterator.n,'elapsed':batch_iterator.format_dict["elapsed"]}
                 # if()

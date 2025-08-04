@@ -252,7 +252,7 @@ def get_ds(config):
 
 def get_model(config, vocab_size):
     # model = build_transformer(vocab_src_len,vocab_tgt_len,config['seq_len'],config['seq_len'],config['d_model'], config['N'] , config['h'], config['d_ff'])
-    model = build_gpt( vocab_size, config['seq_len'], config['d_model'], config['N'] , config['h'], config['d_ff'],config['dropout'])
+    model = build_gpt( vocab_size, config['seq_len'], config['d_model'], config['N'] , config['q_head'],config['kv_head'], config['d_ff'],config['dropout'])
     return model
 
 def validate_model(val_dataloader, model,device,loss_fn,vocab_size):

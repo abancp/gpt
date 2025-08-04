@@ -6,7 +6,7 @@ def get_config(path= None):
     if path and Path.exists(Path(path)):
             with open(path,"r") as f:
                 config = json.load(f)
-                requires =["batch_size","num_epochs","lr","seq_len","d_model","d_ff","N","h","model_folder","model_basename","preload","tokenizer_file","experiment_name"] 
+                requires =["batch_size","num_epochs","lr","seq_len","d_model","d_ff","N","q_head","kv_head","model_folder","model_basename","preload","tokenizer_file","experiment_name"] 
                 not_includes = []
                 for r in requires:
                     if r not in config:
@@ -21,7 +21,8 @@ def get_config(path= None):
         "seq_len":360,
         "d_model":512,
         "N":6,
-        "h":8,
+        "q_heads":8,
+        "kv_heads":2,
         "d_ff":2048,
         "lang_src":"en",
         "lang_tgt":"it",
